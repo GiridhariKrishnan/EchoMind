@@ -1,0 +1,363 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Public-safe workspace profile root for an authenticated Google account (Master Gate for subcollections; no PII stored here).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "demoPersona": {
+          "type": "string",
+          "enum": ["requester", "approver", "admin"]
+        },
+        "activeProjectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "demoPersona", "activeProjectId", "createdAt", "updatedAt"]
+    },
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "PII-isolated private profile storing verified email strictly restricted to owner or admin.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "email", "createdAt", "updatedAt"]
+    },
+    "SavedEvidenceCardDoc": {
+      "title": "SavedEvidenceCardDoc",
+      "description": "Version-pinned saved evidence card persisted under a user's workspace.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "cardId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sourceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sourceVersionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "snippet": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "sourceDeleted": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "cardId",
+        "sourceId",
+        "sourceVersionId",
+        "title",
+        "snippet",
+        "sourceDeleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActionPlanRecord": {
+      "title": "ActionPlanRecord",
+      "description": "Persisted action plan summary, SHA-256 digest, state, and receipt links synced to Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "revision": {
+          "type": "number"
+        },
+        "payloadDigest": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "PROPOSED",
+            "READBACK_PENDING",
+            "AWAITING_CONFIRMATION",
+            "AUTHORIZED",
+            "EXECUTING",
+            "SUCCEEDED",
+            "PARTIAL",
+            "UNKNOWN",
+            "FAILED",
+            "STALE",
+            "CANCELED",
+            "EXPIRED"
+          ]
+        },
+        "issueTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "repositoryFullName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "assigneeLogin": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "approverDisplayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "labels": {
+          "type": "array",
+          "description": "Bounded label list (max 10 items)"
+        },
+        "issueUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "approvalStatus": {
+          "type": "string",
+          "enum": ["not_requested", "pending", "approved", "rejected"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "planId",
+        "projectId",
+        "revision",
+        "payloadDigest",
+        "state",
+        "issueTitle",
+        "repositoryFullName",
+        "assigneeLogin",
+        "approverDisplayName",
+        "labels",
+        "issueUrl",
+        "approvalStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "KnowledgeGapDoc": {
+      "title": "KnowledgeGapDoc",
+      "description": "Unanswered query logged to the knowledge-gap queue.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gapId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "resolved"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "gapId", "query", "status", "createdAt", "updatedAt"]
+    },
+    "FeedbackEventDoc": {
+      "title": "FeedbackEventDoc",
+      "description": "Reason-coded feedback event persisted for reviewer triage.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "feedbackId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["answer", "recommendation", "readback", "execution", "outcome", "privacy"]
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "critical"]
+        },
+        "triageStatus": {
+          "type": "string",
+          "enum": ["submitted", "triaged", "converted_to_eval", "fix_queued", "verified", "closed"]
+        },
+        "userComment": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "feedbackId",
+        "stage",
+        "category",
+        "severity",
+        "triageStatus",
+        "userComment",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Master Gate workspace root for an authenticated Google user (no PII)."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "PII-isolated user email document accessible only by owner or admin."
+    },
+    "/users/{userId}/savedCards/{cardId}": {
+      "schema": { "$ref": "#/entities/SavedEvidenceCardDoc" },
+      "description": "User's saved version-pinned evidence cards."
+    },
+    "/users/{userId}/actionPlans/{planId}": {
+      "schema": { "$ref": "#/entities/ActionPlanRecord" },
+      "description": "User's persisted release-blocker action plans and receipts."
+    },
+    "/users/{userId}/knowledgeGaps/{gapId}": {
+      "schema": { "$ref": "#/entities/KnowledgeGapDoc" },
+      "description": "User's logged knowledge gaps."
+    },
+    "/users/{userId}/feedbackEvents/{feedbackId}": {
+      "schema": { "$ref": "#/entities/FeedbackEventDoc" },
+      "description": "User's submitted reason-coded feedback events."
+    }
+  }
+}

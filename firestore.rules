@@ -1,0 +1,383 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // HARDENED GLOBAL PRIMITIVES
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'giridharikrishnan@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShortId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Pillar 1: Master Gate verifying active parent UserWorkspace document
+    function hasActiveWorkspace(userId) {
+      let ws = get(/databases/$(database)/documents/users/$(userId));
+      return ws != null && ws.data.uid == userId;
+    }
+
+    // =========================================================================
+    // PILLAR 2: VALIDATION BLUEPRINTS (Anti-Update-Gap)
+    // =========================================================================
+
+    function isValidUserWorkspace(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'demoPersona', 'activeProjectId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'demoPersona', 'activeProjectId', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.demoPersona in ['requester', 'approver', 'admin']
+        && isValidShortId(data.activeProjectId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'email', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedEvidenceCard(data, userId, cardId) {
+      return data.keys().hasAll([
+          'ownerId', 'cardId', 'sourceId', 'sourceVersionId',
+          'title', 'snippet', 'sourceDeleted', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'cardId', 'sourceId', 'sourceVersionId',
+          'title', 'snippet', 'sourceDeleted', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId) && data.ownerId == userId
+        && isValidShortId(data.cardId) && data.cardId == cardId
+        && isValidId(data.sourceId)
+        && isValidId(data.sourceVersionId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.snippet is string && data.snippet.size() >= 1 && data.snippet.size() <= 1200
+        && data.sourceDeleted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActionPlanRecord(data, userId, planId) {
+      return data.keys().hasAll([
+          'ownerId', 'planId', 'projectId', 'revision', 'payloadDigest', 'state',
+          'issueTitle', 'repositoryFullName', 'assigneeLogin', 'approverDisplayName',
+          'labels', 'issueUrl', 'approvalStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'planId', 'projectId', 'revision', 'payloadDigest', 'state',
+          'issueTitle', 'repositoryFullName', 'assigneeLogin', 'approverDisplayName',
+          'labels', 'issueUrl', 'approvalStatus', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId) && data.ownerId == userId
+        && isValidShortId(data.planId) && data.planId == planId
+        && isValidShortId(data.projectId)
+        && data.revision is number && data.revision >= 1 && data.revision <= 1000
+        && data.payloadDigest is string && data.payloadDigest.size() == 64 && data.payloadDigest.matches('^[a-f0-9]{64}$')
+        && data.state in [
+          'PROPOSED', 'READBACK_PENDING', 'AWAITING_CONFIRMATION', 'AUTHORIZED',
+          'EXECUTING', 'SUCCEEDED', 'PARTIAL', 'UNKNOWN', 'FAILED', 'STALE', 'CANCELED', 'EXPIRED'
+        ]
+        && data.issueTitle is string && data.issueTitle.size() >= 1 && data.issueTitle.size() <= 240
+        && data.repositoryFullName is string && data.repositoryFullName.size() >= 3 && data.repositoryFullName.size() <= 120
+        && data.assigneeLogin is string && data.assigneeLogin.size() >= 1 && data.assigneeLogin.size() <= 80
+        && data.approverDisplayName is string && data.approverDisplayName.size() >= 1 && data.approverDisplayName.size() <= 120
+        && data.labels is list && data.labels.size() <= 10
+        && (data.labels.size() == 0 || (data.labels[0] is string && data.labels[0].size() <= 50))
+        && data.issueUrl is string && data.issueUrl.size() <= 300
+        && data.approvalStatus in ['not_requested', 'pending', 'approved', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidKnowledgeGap(data, userId, gapId) {
+      return data.keys().hasAll(['ownerId', 'gapId', 'query', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'gapId', 'query', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId) && data.ownerId == userId
+        && isValidShortId(data.gapId) && data.gapId == gapId
+        && data.query is string && data.query.size() >= 1 && data.query.size() <= 500
+        && data.status in ['open', 'resolved']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFeedbackEvent(data, userId, feedbackId) {
+      return data.keys().hasAll([
+          'ownerId', 'feedbackId', 'stage', 'category', 'severity',
+          'triageStatus', 'userComment', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'feedbackId', 'stage', 'category', 'severity',
+          'triageStatus', 'userComment', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId) && data.ownerId == userId
+        && isValidShortId(data.feedbackId) && data.feedbackId == feedbackId
+        && data.stage in ['answer', 'recommendation', 'readback', 'execution', 'outcome', 'privacy']
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 64
+        && data.severity in ['low', 'medium', 'high', 'critical']
+        && data.triageStatus in ['submitted', 'triaged', 'converted_to_eval', 'fix_queued', 'verified', 'closed']
+        && data.userComment is string && data.userComment.size() >= 1 && data.userComment.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTIONS MATCHING firebase-blueprint.json
+    // =========================================================================
+
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserWorkspace(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserWorkspace(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'demoPersona', 'activeProjectId', 'updatedAt'])
+          ) || isAdmin()
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Pillar 6: PII-Isolated Private Profile
+      match /private/{docId} {
+        allow get: if isVerifiedUser() && isValidId(userId) && isValidShortId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if false;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId) && isValidShortId(docId)
+          && isValidUserPrivateProfile(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasActiveWorkspace(userId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(userId) && isValidShortId(docId)
+          && isValidUserPrivateProfile(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasActiveWorkspace(userId)
+          && (
+            (
+              isOwner(userId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt'])
+            ) || isAdmin()
+          );
+
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidShortId(docId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Saved Evidence Cards
+      match /savedCards/{cardId} {
+        allow get: if isVerifiedUser()
+          && isValidId(userId) && isValidShortId(cardId)
+          && (isOwner(userId) || isAdmin())
+          && hasActiveWorkspace(userId);
+        allow list: if isVerifiedUser()
+          && isValidId(userId)
+          && ((isOwner(userId) && resource.data.ownerId == request.auth.uid) || isAdmin())
+          && hasActiveWorkspace(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(userId) && isValidShortId(cardId)
+          && isValidSavedEvidenceCard(incoming(), userId, cardId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasActiveWorkspace(userId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(userId) && isValidShortId(cardId)
+          && isValidSavedEvidenceCard(incoming(), userId, cardId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().cardId == existing().cardId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasActiveWorkspace(userId)
+          && (
+            (
+              isOwner(userId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['sourceDeleted', 'updatedAt'])
+            ) || isAdmin()
+          );
+
+        allow delete: if isVerifiedUser()
+          && isValidId(userId) && isValidShortId(cardId)
+          && (isOwner(userId) || isAdmin())
+          && hasActiveWorkspace(userId);
+      }
+
+      // Persisted Action Plans & Receipts
+      match /actionPlans/{planId} {
+        allow get: if isVerifiedUser()
+          && isValidId(userId) && isValidShortId(planId)
+          && (isOwner(userId) || isAdmin())
+          && hasActiveWorkspace(userId);
+        allow list: if isVerifiedUser()
+          && isValidId(userId)
+          && ((isOwner(userId) && resource.data.ownerId == request.auth.uid) || isAdmin())
+          && hasActiveWorkspace(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(userId) && isValidShortId(planId)
+          && isValidActionPlanRecord(incoming(), userId, planId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasActiveWorkspace(userId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(userId) && isValidShortId(planId)
+          && isValidActionPlanRecord(incoming(), userId, planId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().planId == existing().planId
+          && incoming().projectId == existing().projectId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasActiveWorkspace(userId)
+          && (
+            (
+              isOwner(userId)
+              && existing().state != 'CANCELED'
+              && (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'revision', 'payloadDigest', 'state', 'issueTitle',
+                  'labels', 'issueUrl', 'approvalStatus', 'updatedAt'
+                ]) ||
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'approvalStatus', 'updatedAt'
+                ])
+              )
+            ) || isAdmin()
+          );
+
+        allow delete: if isValidId(userId) && isValidShortId(planId) && isAdmin();
+      }
+
+      // Logged Knowledge Gaps
+      match /knowledgeGaps/{gapId} {
+        allow get: if isVerifiedUser()
+          && isValidId(userId) && isValidShortId(gapId)
+          && (isOwner(userId) || isAdmin())
+          && hasActiveWorkspace(userId);
+        allow list: if isVerifiedUser()
+          && isValidId(userId)
+          && ((isOwner(userId) && resource.data.ownerId == request.auth.uid) || isAdmin())
+          && hasActiveWorkspace(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(userId) && isValidShortId(gapId)
+          && isValidKnowledgeGap(incoming(), userId, gapId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasActiveWorkspace(userId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(userId) && isValidShortId(gapId)
+          && isValidKnowledgeGap(incoming(), userId, gapId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().gapId == existing().gapId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasActiveWorkspace(userId)
+          && (
+            (
+              isOwner(userId)
+              && existing().status != 'resolved'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            ) || isAdmin()
+          );
+
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidShortId(gapId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Reason-Coded Feedback Events
+      match /feedbackEvents/{feedbackId} {
+        allow get: if isVerifiedUser()
+          && isValidId(userId) && isValidShortId(feedbackId)
+          && (isOwner(userId) || isAdmin())
+          && hasActiveWorkspace(userId);
+        allow list: if isVerifiedUser()
+          && isValidId(userId)
+          && ((isOwner(userId) && resource.data.ownerId == request.auth.uid) || isAdmin())
+          && hasActiveWorkspace(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(userId) && isValidShortId(feedbackId)
+          && isValidFeedbackEvent(incoming(), userId, feedbackId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasActiveWorkspace(userId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(userId) && isValidShortId(feedbackId)
+          && isValidFeedbackEvent(incoming(), userId, feedbackId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().feedbackId == existing().feedbackId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasActiveWorkspace(userId)
+          && (
+            (
+              isOwner(userId)
+              && existing().triageStatus != 'closed'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['triageStatus', 'updatedAt'])
+            ) || isAdmin()
+          );
+
+        allow delete: if isValidId(userId) && isValidShortId(feedbackId) && isAdmin();
+      }
+    }
+  }
+}

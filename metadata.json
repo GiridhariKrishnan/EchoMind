@@ -1,0 +1,6 @@
+{
+  "name": "EchoMind",
+  "description": "Evidence-grounded Gemini Live native-audio decision-and-execution copilot for enterprise release-blocker triage with deterministic authorization, GitHub Issues integration, and two-user approval workflows.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
