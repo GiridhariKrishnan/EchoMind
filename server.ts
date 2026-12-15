@@ -223,8 +223,21 @@ interface AuthedRequest extends Request {
 const app = express();
 app.use(express.json({ limit: '1mb' }));
 
-// Attach trace ID on every response
+// Attach trace ID on every response and block direct HTTP fetches of sensitive root files
+const BLOCKED_ROOT_FILES = new Set([
+  '/.env',
+  '/.env.local',
+  '/.env.production',
+  '/firestore.rules',
+  '/server.ts',
+]);
+
 app.use((req: AuthedRequest, res: Response, next: NextFunction) => {
+  const normalizedPath = req.path.toLowerCase();
+  if (normalizedPath.startsWith('/.env') || BLOCKED_ROOT_FILES.has(normalizedPath)) {
+    res.status(403).json({ error: 'FORBIDDEN', message: 'Direct access to server configuration files is blocked.' });
+    return;
+  }
   const traceId = `trc_${crypto.randomBytes(6).toString('hex')}`;
   req.traceId = traceId;
   res.setHeader('X-Trace-Id', traceId);
@@ -316,15 +329,29 @@ const googleLoginSchema = z.object({
   demoPersona: z.enum(['requester', 'approver', 'admin']).default('requester'),
 });
 
+const INITIAL_ADMIN_EMAIL = (
+  process.env.ECHOMIND_ADMIN_EMAIL || 'giridharikrishnan@gmail.com'
+).toLowerCase();
+
 app.post('/api/auth/google-login', async (req: AuthedRequest, res: Response) => {
   try {
     const { idToken, demoPersona } = googleLoginSchema.parse(req.body);
     const verified = await verifyFirebaseIdToken(idToken);
+
+    // Only allow client-chosen demo persona switching in dev/demo mode;
+    // in production, enforce server-side least-privilege role assignment.
+    const effectivePersona: 'requester' | 'approver' | 'admin' =
+      ALLOW_DEV_FIXTURE_AUTH && ECHOMIND_ENV !== 'production'
+        ? demoPersona
+        : verified.email.toLowerCase() === INITIAL_ADMIN_EMAIL
+          ? 'admin'
+          : 'requester';
+
     const user = engine.upsertVerifiedGoogleUser({
       uid: verified.uid,
       email: verified.email,
       displayName: verified.displayName,
-      demoPersona,
+      demoPersona: effectivePersona,
     });
 
     const now = Date.now();
@@ -849,6 +876,14 @@ app.post('/api/admin/connectors/:id/toggle', requireAuth, (req: AuthedRequest, r
 
 app.post('/api/admin/faults', requireAuth, (req: AuthedRequest, res: Response) => {
   try {
+    if (!ALLOW_DEV_FIXTURE_AUTH || ECHOMIND_ENV === 'production') {
+      throw new DomainError(403, 'FAULT_INJECTION_DISABLED', 'Fault injection is disabled in production.');
+    }
+    const isAdmin =
+      req.actor!.roles.includes('admin') || req.actor!.roles.includes('security_admin');
+    if (!isAdmin) {
+      throw new DomainError(403, 'ADMIN_REQUIRED', 'Admin role required to configure fault injection.');
+    }
     if (!engine.fakeConnector) {
       throw new DomainError(400, 'NOT_FAKE_CONNECTOR', 'Fault injection is only available in mock connector mode.');
     }
@@ -876,7 +911,7 @@ app.post('/api/admin/faults', requireAuth, (req: AuthedRequest, res: Response) =
 
 app.post('/api/admin/reset', requireAuth, (req: AuthedRequest, res: Response) => {
   try {
-    if (!ALLOW_DEV_FIXTURE_AUTH) {
+    if (!ALLOW_DEV_FIXTURE_AUTH || ECHOMIND_ENV === 'production') {
       throw new DomainError(403, 'RESET_FORBIDDEN', 'Workspace reset is disabled in production.');
     }
     engine.resetAndSeed();
